@@ -763,6 +763,7 @@ function DutyListBody({
   onSwapSingle,
   onUnify,
   onAssignSingle,
+  splitOpeningFrom,
   readOnly = false,
 }: {
   role: Duty
@@ -792,6 +793,9 @@ function DutyListBody({
   onSwapSingle?: (oldAssignmentId: string, newEmployeeId: string, shiftId: string) => void
   onUnify?: (employeeId: string, shiftId: string) => void
   onAssignSingle?: (employeeId: string, shiftId: string) => void
+  // Start of the opening half when the duty starts later than the
+  // opening shift (area managers: 19:45, not 19:30).
+  splitOpeningFrom?: string
   // Names only, no sign-up or remove -- see AreaSupervisorBody.
   readOnly?: boolean
 }) {
@@ -860,7 +864,7 @@ function DutyListBody({
               closingPerson={closingOnly[i]}
               openingShift={openingShift!}
               closingShift={closingShift!}
-              openingLabel={`פתיחה ${formatTime(openingShift!.start_time)}–${formatTime(openingShift!.end_time)}`}
+              openingLabel={`פתיחה ${splitOpeningFrom ?? formatTime(openingShift!.start_time)}–${formatTime(openingShift!.end_time)}`}
               closingLabel={`סגירה ${formatTime(closingShift!.start_time)}–${formatTime(closingShift!.end_time)}`}
               employeeNames={employeeNames}
               shiftCounts={shiftCounts}
@@ -1634,6 +1638,12 @@ export function WeekSection({
               onAssign={(employeeId) => handleAssignDuty(employeeId, 'area_manager')}
               onRemove={handleRemoveDuty}
               onSwap={(oldIds, newId) => handleSwapDuty(oldIds, newId, 'area_manager')}
+              allowSplit
+              splitOpeningFrom={AREA_SUPERVISOR_HOURS.split('–')[0]}
+              onSplit={(closingAssignmentId) => handleRemoveDuty([closingAssignmentId])}
+              onSwapSingle={(oldId, newId, shiftId) => handleSwapSingleDuty(oldId, newId, 'area_manager', shiftId)}
+              onUnify={(employeeId, shiftId) => handleUnifyDuty(employeeId, 'area_manager', shiftId)}
+              onAssignSingle={(employeeId, shiftId) => handleUnifyDuty(employeeId, 'area_manager', shiftId)}
             />
           </DutyCard>
         </div>
@@ -1832,6 +1842,12 @@ export function ShiftsPreview() {
             משמרות
           </h1>
         </div>
+
+        {!canManage && !!myEmployeeId && supervisesAreaIds.has(myEmployeeId) && (
+          <p className="rounded-2xl px-3.5 py-2.5 text-sm leading-relaxed" style={{ background: '#E3EDF7', color: '#1F4E79' }}>
+            <b>את/ה מנהל/ת מתחם.</b> אפשר לשבץ, לפצל, להחליף ולהסיר אחראי/ת מתחם מהשבוע הנוכחי והלאה. שאר התפקידים לצפייה בלבד.
+          </p>
+        )}
 
         {canManage && unclosed.length > 0 && (
           <Link
