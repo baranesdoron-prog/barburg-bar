@@ -476,6 +476,33 @@ function BarManagerBody({
 
   // Shift manager: self-assign only, no editing once set.
   if (!canPickAnyone) {
+    if (employeeId && employeeId === myEmployeeId) {
+      // Their own evening: they can take themselves off it (asks first).
+      return (
+        <div className="flex min-w-0 items-center gap-1.5">
+          <PersonInfo name={name!} phone={undefined} compact={compact} />
+          <button
+            type="button"
+            aria-label={`הסרת ${name} מהמשמרת`}
+            title="הסרה מהמשמרת"
+            onClick={async () => {
+              const ok = await confirmAssign({
+                title: 'איזה באסה! לא מסתדר?',
+                action: 'remove',
+                dateLabel,
+                hoursLabel: AREA_SUPERVISOR_HOURS,
+                role: 'bar_manager',
+              })
+              if (ok) onSet(null)
+            }}
+            className="flex size-9 shrink-0 items-center justify-center rounded-full"
+            style={{ background: C.errorBg, color: C.error }}
+          >
+            <Minus className="size-5" strokeWidth={3} />
+          </button>
+        </div>
+      )
+    }
     if (employeeId) return <p className={cn('font-medium', textSize)} style={{ color: C.text }}>{name}</p>
     if (disabled) return <p className={textSize} style={{ color: C.textMuted }}>מבוטל</p>
     return (
