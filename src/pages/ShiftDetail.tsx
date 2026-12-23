@@ -29,7 +29,7 @@ const selectClass =
 
 export function ShiftDetail() {
   const { id } = useParams()
-  const { effectiveRole } = useAppUserContext()
+  const { effectiveRole, appUser } = useAppUserContext()
   const [shift, setShift] = useState<Shift | null>(null)
   const [manager, setManager] = useState<Employee | null>(null)
   const [assignments, setAssignments] = useState<ShiftAssignment[]>([])
@@ -243,9 +243,11 @@ export function ShiftDetail() {
             <Button asChild variant="outline" className="flex-1">
               <Link to={`/shifts/${shift.id}/edit`}>עריכה</Link>
             </Button>
-            <Button variant="destructive" className="flex-1" onClick={() => setShowCancelForm(true)}>
-              ביטול משמרת
-            </Button>
+            {appUser.can_cancel_shifts && (
+              <Button variant="destructive" className="flex-1" onClick={() => setShowCancelForm(true)}>
+                ביטול משמרת
+              </Button>
+            )}
           </CardFooter>
         )}
         {canManageShift && shift.status !== 'cancelled' && showCancelForm && (

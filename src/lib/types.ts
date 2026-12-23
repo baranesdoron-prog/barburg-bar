@@ -16,6 +16,9 @@ export interface AppUser {
   created_at: string
   updated_at: string
   onboarding_seen_at: string | null
+  // Only these people may cancel (or restore) an evening -- set in the
+  // database, not from the app (migration 120).
+  can_cancel_shifts: boolean
 }
 
 export interface AppSettings {
