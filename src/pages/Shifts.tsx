@@ -90,6 +90,7 @@ export interface WeekShifts {
 
 export function friendlyAssignmentError(error: { code?: string; message: string }) {
   if (error.code === '23503') return 'לא ניתן להסיר — כבר נרשמה נוכחות למשמרת זו'
+  if (error.code === '23505') return 'העובד/ת כבר משובץ/ת בערב הזה בתפקיד אחר. כל אחד יכול למלא תפקיד אחד בכל ערב.'
   return error.message
 }
 
@@ -477,6 +478,8 @@ function WeekCard({
   isArchive: boolean
   onSaved: () => void
 }) {
+  const { appUser: cancelViewer } = useAppUserContext()
+  const canCancelShifts = viewerCanManage && !!cancelViewer.can_cancel_shifts
   const [error, setError] = useState<string | null>(null)
   const { confirmAssign, dialogState, handleApprove, handleDecline } = useConfirmAssign()
   const { showInfo, infoState, handleClose } = useInfoDialog()
@@ -865,7 +868,7 @@ function WeekCard({
             </div>
           )}
 
-        {viewerCanManage && cancellableShiftIds.length > 0 && cancelledShiftIds.length === 0 && !showCancelForm && (
+        {canCancelShifts && cancellableShiftIds.length > 0 && cancelledShiftIds.length === 0 && !showCancelForm && (
           <div className="bg-muted rounded-md p-2">
             <Button
               variant="destructive"
@@ -877,7 +880,7 @@ function WeekCard({
           </div>
         )}
 
-        {viewerCanManage && cancellableShiftIds.length > 0 && cancelledShiftIds.length === 0 && showCancelForm && (
+        {canCancelShifts && cancellableShiftIds.length > 0 && cancelledShiftIds.length === 0 && showCancelForm && (
           <div className="bg-muted flex flex-col gap-2 rounded-md p-2">
             <textarea
               className={cn(selectClass, 'min-h-16 text-xs')}
@@ -908,7 +911,7 @@ function WeekCard({
           </div>
         )}
 
-        {viewerCanManage && cancelledShiftIds.length > 0 && (
+        {canCancelShifts && cancelledShiftIds.length > 0 && (
           <div className="bg-muted rounded-md p-2">
             <Button
               className="w-full bg-green-600 text-white hover:bg-green-700 disabled:bg-green-600/50"

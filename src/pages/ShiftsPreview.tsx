@@ -1,4 +1,4 @@
-import { useEffect, useState, type ReactNode } from 'react'
+import { createContext, useContext, useEffect, useState, type ReactNode } from 'react'
 import { Link, useSearchParams } from 'react-router-dom'
 import {
   Calendar,
@@ -21,7 +21,7 @@ import { supabase } from '@/lib/supabase'
 import { C } from '@/lib/designTokens'
 import { useAppUserContext } from '@/lib/outletContext'
 import { ROLES_MANAGING_SHIFTS } from '@/lib/roleLabels'
-import { effectiveStatusLabels } from '@/lib/shiftLabels'
+import { effectiveStatusLabels, shiftAssignmentRoleLabels } from '@/lib/shiftLabels'
 import {
   sundaysInYear,
   EARLIEST_WEEK_START,
@@ -64,6 +64,23 @@ const pickerSelectStyle = { borderColor: C.border, background: C.card, color: C.
 function nameWithStar(name: string, shiftCounts: Record<string, ShiftCountInfo>, employeeId: string, duty: Duty) {
   const senior = shiftCounts[employeeId]?.[duty]?.senior
   return senior ? `${name} ⭐` : name
+}
+
+// What each person already does on the evening being shown, so a picker can
+// list someone who holds another duty (with that duty next to their name)
+// and offer to move them, instead of failing on the one-duty-per-evening rule.
+const EveningRolesContext = createContext<Map<string, ShiftAssignmentRole>>(new Map())
+
+function useOtherRole(duty: Duty) {
+  const roles = useContext(EveningRolesContext)
+  return (employeeId: string) => {
+    const role = roles.get(employeeId)
+    return role && role !== duty ? role : undefined
+  }
+}
+
+function pickerLabel(name: string, otherRole: ShiftAssignmentRole | undefined) {
+  return otherRole ? `${name} · ${shiftAssignmentRoleLabels[otherRole]} בערב הזה` : name
 }
 
 function hasSenior(people: { employee_id: string }[], shiftCounts: Record<string, ShiftCountInfo>, duty: Duty) {
@@ -232,6 +249,7 @@ function EditableDutyName({
   stacked?: boolean
 }) {
   const [editing, setEditing] = useState(false)
+  const otherRole = useOtherRole(duty)
 
   async function remove() {
     if (await confirmRemove()) onRemove()
@@ -256,11 +274,11 @@ function EditableDutyName({
         <option value="">החלפה ב…</option>
         {onUnify && <option value="__unify__">{name}: כל הערב</option>}
         {eligible
-          .filter((e) => e.id === currentEmployeeId || !takenIds.has(e.id))
+          .filter((e) => e.id === currentEmployeeId || !takenIds.has(e.id) || !!otherRole(e.id))
           .filter((e) => e.id !== currentEmployeeId)
           .map((e) => (
             <option key={e.id} value={e.id}>
-              {nameWithStar(e.full_name, shiftCounts, e.id, duty)}
+              {pickerLabel(nameWithStar(e.full_name, shiftCounts, e.id, duty), otherRole(e.id))}
             </option>
           ))}
       </select>
@@ -297,6 +315,7 @@ function EmptySlotPicker({
   onPick: (employeeId: string) => void
 }) {
   const [editing, setEditing] = useState(false)
+  const otherRole = useOtherRole(duty)
 
   if (editing) {
     return (
@@ -314,10 +333,10 @@ function EmptySlotPicker({
       >
         <option value="">בחר/י…</option>
         {eligible
-          .filter((e) => !takenIds.has(e.id))
+          .filter((e) => !takenIds.has(e.id) || !!otherRole(e.id))
           .map((e) => (
             <option key={e.id} value={e.id}>
-              {nameWithStar(e.full_name, shiftCounts, e.id, duty)}
+              {pickerLabel(nameWithStar(e.full_name, shiftCounts, e.id, duty), otherRole(e.id))}
             </option>
           ))}
       </select>
@@ -462,6 +481,7 @@ function BarManagerBody({
 }) {
   const [editing, setEditing] = useState(false)
   const iAmEligible = !!myEmployeeId && shiftManagers.some((e) => e.id === myEmployeeId)
+  const otherRoleBM = useOtherRole('bar_manager')
   const name = employeeId ? nameWithStar(employeeNames[employeeId] ?? '—', shiftCounts, employeeId, 'bar_manager') : null
   const textSize = compact ? 'text-sm' : 'text-base'
 
@@ -548,7 +568,7 @@ function BarManagerBody({
           .filter((e) => e.id !== employeeId)
           .map((e) => (
             <option key={e.id} value={e.id}>
-              {nameWithStar(e.full_name, shiftCounts, e.id, 'bar_manager')}
+              {pickerLabel(nameWithStar(e.full_name, shiftCounts, e.id, 'bar_manager'), otherRoleBM(e.id))}
             </option>
           ))}
       </select>
@@ -630,6 +650,7 @@ function AreaSupervisorBody({
 }) {
   const [editing, setEditing] = useState(false)
   const iAmEligible = !!myEmployeeId && eligible.some((e) => e.id === myEmployeeId)
+  const otherRoleAS = useOtherRole('area_supervisor')
   const isMine = !!employeeId && employeeId === myEmployeeId && !readOnly
   const name = employeeId ? nameWithStar(employeeNames[employeeId] ?? '—', shiftCounts, employeeId, 'area_supervisor') : null
   const textSize = compact ? 'text-sm' : 'text-base'
@@ -670,7 +691,7 @@ function AreaSupervisorBody({
             .filter((e) => e.id !== employeeId)
             .map((e) => (
               <option key={e.id} value={e.id}>
-                {nameWithStar(e.full_name, shiftCounts, e.id, 'area_supervisor')}
+                {pickerLabel(nameWithStar(e.full_name, shiftCounts, e.id, 'area_supervisor'), otherRoleAS(e.id))}
               </option>
             ))}
         </select>
@@ -1132,6 +1153,36 @@ export function WeekSection({
   // manager's picker excludes these from "add new" regardless of which
   // duty they're currently in.
   const weekTakenIds = new Set([...openingAll, ...closingAll].map((a) => a.employee_id))
+  const { appUser: viewer } = useAppUserContext()
+  const canCancelShifts = canManage && !!viewer.can_cancel_shifts
+  const eveningRoles = new Map([...openingAll, ...closingAll].map((a) => [a.employee_id, a.assignment_role] as const))
+
+  // One duty per person per evening (the database enforces it). Picking
+  // someone who already holds another duty asks to move them, then frees
+  // that duty first. Returns false when the move was declined or failed.
+  async function moveFromOtherRole(employeeId: string, role: ShiftAssignmentRole) {
+    const current = eveningRoles.get(employeeId)
+    if (!current || current === role) return true
+    const name = employeeNames[employeeId] ?? 'העובד/ת'
+    const ok = window.confirm(
+      `${name} כבר משובץ/ת בערב הזה כ${shiftAssignmentRoleLabels[current]}.\nלהעביר לתפקיד ${shiftAssignmentRoleLabels[role]}?`,
+    )
+    if (!ok) return false
+    const { error: freeError } =
+      current === 'bar_manager'
+        ? await supabase.rpc('set_weekly_shift_manager', { p_week_start: week, p_employee_id: null })
+        : await supabase
+            .from('shift_assignments')
+            .delete()
+            .eq('employee_id', employeeId)
+            .eq('assignment_role', current)
+            .in('shift_id', [openingId, closingId].filter((id): id is string => !!id))
+    if (freeError) {
+      setError(friendlyAssignmentError(freeError))
+      return false
+    }
+    return true
+  }
 
   // Matches shift_assignments_delete_self_future_week's RLS: a bartender
   // can only remove their own assignment for a strictly-future week.
@@ -1229,6 +1280,7 @@ export function WeekSection({
 
   async function handleSetShiftManager(employeeId: string | null) {
     setError(null)
+    if (employeeId && !(await moveFromOtherRole(employeeId, 'bar_manager'))) return
     const { error: rpcError } = await supabase.rpc('set_weekly_shift_manager', { p_week_start: week, p_employee_id: employeeId })
     if (rpcError) {
       setError(rpcError.message)
@@ -1240,6 +1292,7 @@ export function WeekSection({
 
   async function handleAssignDuty(employeeId: string, role: ShiftAssignmentRole) {
     setError(null)
+    if (!(await moveFromOtherRole(employeeId, role))) return
     const shiftIds =
       role === 'bartender'
         ? [
@@ -1271,6 +1324,7 @@ export function WeekSection({
 
   async function handleSwapDuty(oldAssignmentIds: string[], newEmployeeId: string, role: ShiftAssignmentRole) {
     setError(null)
+    if (!(await moveFromOtherRole(newEmployeeId, role))) return
     if (oldAssignmentIds.length > 0) {
       const { error: deleteError } = await supabase.from('shift_assignments').delete().in('id', oldAssignmentIds)
       if (deleteError) {
@@ -1294,6 +1348,7 @@ export function WeekSection({
 
   async function handleUnifyDuty(employeeId: string, role: ShiftAssignmentRole, shiftId: string) {
     setError(null)
+    if (!(await moveFromOtherRole(employeeId, role))) return
     const { error: insertError } = await supabase
       .from('shift_assignments')
       .insert({ shift_id: shiftId, employee_id: employeeId, assignment_role: role })
@@ -1306,6 +1361,7 @@ export function WeekSection({
 
   async function handleSwapSingleDuty(oldAssignmentId: string, newEmployeeId: string, role: ShiftAssignmentRole, shiftId: string) {
     setError(null)
+    if (!(await moveFromOtherRole(newEmployeeId, role))) return
     const { error: deleteError } = await supabase.from('shift_assignments').delete().eq('id', oldAssignmentId)
     if (deleteError) {
       setError(friendlyAssignmentError(deleteError))
@@ -1324,6 +1380,7 @@ export function WeekSection({
 
   async function handleSetAreaSupervisor(employeeId: string | null) {
     setError(null)
+    if (employeeId && !(await moveFromOtherRole(employeeId, 'area_supervisor'))) return
     const existingIds = [areaSupervisors.opening[0]?.id, areaSupervisors.closing[0]?.id].filter((id): id is string => !!id)
     if (existingIds.length > 0) {
       const { error: deleteError } = await supabase.from('shift_assignments').delete().in('id', existingIds)
@@ -1404,6 +1461,7 @@ export function WeekSection({
     : null
 
   return (
+    <EveningRolesContext.Provider value={eveningRoles}>
     <div
       className={cn('flex flex-col rounded-3xl border', compact ? 'gap-5 p-3 pt-4' : 'gap-6 p-4 pt-5')}
       style={{ background: C.subtleBg, borderColor: C.border }}
@@ -1678,7 +1736,7 @@ export function WeekSection({
 
       {error && <p className="text-xs" style={{ color: C.error }}>{error}</p>}
 
-      {canManage && cancellableShiftIds.length > 0 && cancelledShiftIds.length === 0 && !showCancelForm && (
+      {canCancelShifts && cancellableShiftIds.length > 0 && cancelledShiftIds.length === 0 && !showCancelForm && (
         <button
           type="button"
           onClick={() => setShowCancelForm(true)}
@@ -1689,7 +1747,7 @@ export function WeekSection({
         </button>
       )}
 
-      {canManage && cancellableShiftIds.length > 0 && cancelledShiftIds.length === 0 && showCancelForm && (
+      {canCancelShifts && cancellableShiftIds.length > 0 && cancelledShiftIds.length === 0 && showCancelForm && (
         <div className="flex flex-col gap-2">
           <textarea
             className="min-h-16 rounded-xl border p-2 text-xs"
@@ -1723,7 +1781,7 @@ export function WeekSection({
         </div>
       )}
 
-      {canManage && cancelledShiftIds.length > 0 && (
+      {canCancelShifts && cancelledShiftIds.length > 0 && (
         <button
           type="button"
           disabled={!isAdmin || restoring}
@@ -1736,6 +1794,7 @@ export function WeekSection({
         </button>
       )}
     </div>
+    </EveningRolesContext.Provider>
   )
 }
 
