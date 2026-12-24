@@ -48,6 +48,9 @@ function Row({ children }: { children: ReactNode }) {
   )
 }
 
+const costFormatter = new Intl.NumberFormat('he-IL', { style: 'currency', currency: 'ILS', maximumFractionDigits: 2 })
+const formatCost = (n: number) => costFormatter.format(n)
+
 export function ShiftReport() {
   const { id } = useParams()
   const { effectiveRole } = useAppUserContext()
@@ -201,6 +204,10 @@ export function ShiftReport() {
   const usageItems = snapshot.inventory_counts.filter(
     (c) => c.previous_quantity !== null && c.previous_quantity !== undefined && c.used_quantity !== null,
   )
+  // Cost of what was used: average cost per unit on the day the shift
+  // closed (frozen in the snapshot). Managers only.
+  const totalCost = usageItems.reduce((sum, c) => sum + (c.cost ?? 0), 0)
+  const missingCost = usageItems.filter((c) => c.cost == null && (c.used_quantity ?? 0) !== 0).map((c) => c.item_name)
 
   return (
     <div dir="rtl" className="min-h-svh pb-24 print:pb-0" style={{ background: C.appBg, color: C.text }}>
@@ -450,16 +457,34 @@ export function ShiftReport() {
               <SectionLabel suffix="בהשוואה לספירה הקודמת">צריכה</SectionLabel>
               {usageItems.map((c, i) => {
                 const delta = c.quantity_counted - c.previous_quantity!
+                const received = c.received_quantity ?? 0
                 return (
                   <Row key={i}>
                     <span>{c.item_name}</span>
-                    <span style={{ color: C.textMuted }}>
+                    <span className="text-end" style={{ color: C.textMuted }}>
                       {c.previous_quantity} {c.unit ?? ''} ← {c.quantity_counted} {c.unit ?? ''} ({delta > 0 ? '+' : ''}
                       {delta})
+                      {received > 0 && ` · התקבלו ${received}`}
+                      {canEditInventory && c.cost != null && (
+                        <b style={{ color: C.text }}> · {formatCost(c.cost)}</b>
+                      )}
                     </span>
                   </Row>
                 )
               })}
+              {canEditInventory && (
+                <div className="mt-2 flex flex-col gap-0.5 rounded-xl px-3 py-2" style={{ background: C.primaryLight }}>
+                  <div className="flex justify-between text-sm font-extrabold" style={{ color: C.primary }}>
+                    <span>עלות המשקאות שנצרכו (כולל מע״מ)</span>
+                    <span>{formatCost(totalCost)}</span>
+                  </div>
+                  {missingCost.length > 0 && (
+                    <span className="text-xs" style={{ color: C.textSecondary }}>
+                      בלי עלות עדיין, לא נכנסו לחישוב: {missingCost.join(', ')}
+                    </span>
+                  )}
+                </div>
+              )}
             </div>
           )}
         </div>

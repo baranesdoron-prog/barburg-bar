@@ -180,6 +180,9 @@ export interface InventoryItem {
   unit_type: InventoryUnitType
   units_per_box: number | null
   unit_price: number | null
+  // Weighted-average cost per stock unit with VAT, from received invoices
+  // (migration 121); null until the first priced receipt.
+  avg_cost?: number | null
   minimum_quantity: number | null
   ideal_quantity: number | null
   current_stock: number
@@ -240,6 +243,8 @@ export interface ShiftReportRow {
       // Missing on reports from before this existed, and after a correction.
       kept_as_stock?: boolean
       previous_quantity: number | null
+      // Goods received between the previous count and this one.
+      received_quantity?: number | null
       unit_price: number | null
       used_quantity: number | null
       cost: number | null

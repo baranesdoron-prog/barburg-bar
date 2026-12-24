@@ -6,6 +6,7 @@ import { supabase } from '@/lib/supabase'
 import { formatMoney, purchaseOrderStatusLabels, purchaseOrderStatusTone } from '@/lib/purchaseOrderLabels'
 import { formatDateTime } from '@/lib/utils'
 import { C } from '@/lib/designTokens'
+import { InvoiceList, ReceiveOrderSheet, useOrderInvoices } from '@/components/ReceiveOrderSheet'
 import { WHATSAPP_GREEN, WHATSAPP_TEXT, WhatsAppIcon, WhatsAppOrderSheet, type OrderUpdate } from '@/components/WhatsAppOrderSheet'
 import type { InventoryItem, ProductCategory, PurchaseOrder, PurchaseOrderItem, PurchaseOrderStatus, Supplier } from '@/lib/types'
 
@@ -56,6 +57,8 @@ export function PurchaseOrderDetail() {
   const [error, setError] = useState<string | null>(null)
   const [submitting, setSubmitting] = useState(false)
   const [showWhatsApp, setShowWhatsApp] = useState(false)
+  const [showReceive, setShowReceive] = useState(false)
+  const { invoices, reload: reloadInvoices } = useOrderInvoices(id)
   // Editing an order that was already marked as ordered: the quantities it
   // was sent with, so changes can be shown and sent to the supplier.
   const [editBaseline, setEditBaseline] = useState<Record<string, number> | null>(null)
@@ -570,6 +573,13 @@ export function PurchaseOrderDetail() {
           )}
         </div>
 
+        {invoices.length > 0 && (
+          <div className="flex flex-col gap-2 rounded-3xl border p-3.5" style={{ background: C.subtleBg, borderColor: C.border }}>
+            <p className="px-0.5 text-xs font-bold">חשבוניות</p>
+            <InvoiceList invoices={invoices} />
+          </div>
+        )}
+
         {error && (
           <p className="rounded-xl px-3 py-2 text-sm" style={{ background: C.errorBg, color: C.error }}>
             {error}
@@ -654,7 +664,7 @@ export function PurchaseOrderDetail() {
               )}
               <button
                 type="button"
-                onClick={() => handleSetStatus(order.status === 'draft' ? 'ordered' : 'received')}
+                onClick={() => (order.status === 'draft' ? handleSetStatus('ordered') : setShowReceive(true))}
                 className={`${actionButtonClass} flex-1 text-base text-white`}
                 style={{ background: C.primary }}
               >
@@ -664,6 +674,23 @@ export function PurchaseOrderDetail() {
           )}
         </div>
       </div>
+
+      {showReceive && (
+        <ReceiveOrderSheet
+          orderId={order.id}
+          lines={items}
+          itemNames={Object.fromEntries(items.map((i) => [i.inventory_item_id, nameOf(i.inventory_item_id)]))}
+          onClose={() => {
+            setShowReceive(false)
+            reloadInvoices()
+          }}
+          onReceived={() => {
+            setShowReceive(false)
+            reloadInvoices()
+            load()
+          }}
+        />
+      )}
 
       {showWhatsApp && (
         <WhatsAppOrderSheet
