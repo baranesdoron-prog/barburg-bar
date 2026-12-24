@@ -1,4 +1,4 @@
-import { useState, type FormEvent } from 'react'
+import { useEffect, useState, type FormEvent } from 'react'
 
 import { supabase } from '@/lib/supabase'
 import { Button } from '@/components/ui/button'
@@ -212,8 +212,10 @@ export function ProductForm({ item, suppliers, categories, onSaved, onCancel }: 
             </div>
           )}
 
+          {item && <ProductCostSummary item={item} />}
+
           <div className="flex flex-col gap-2">
-            <Label htmlFor="product-price">מחיר ליחידה (לא חובה)</Label>
+            <Label htmlFor="product-price">{item?.avg_cost != null ? 'מחיר ידני ליחידה (גיבוי, כשאין עלות מחשבוניות)' : 'מחיר ליחידה (לא חובה)'}</Label>
             <Input
               id="product-price"
               type="number"
@@ -270,5 +272,50 @@ export function ProductForm({ item, suppliers, categories, onSaved, onCancel }: 
         </CardFooter>
       </form>
     </Card>
+  )
+}
+
+interface CostReceipt {
+  created_at: string
+  received_quantity: number
+  pack_price: number | null
+  discount_pct: number
+  units_per_pack: number
+  unit_cost: number | null
+}
+
+const receiptDate = new Intl.DateTimeFormat('he-IL', { day: 'numeric', month: 'numeric', year: '2-digit' })
+
+// Average cost from received invoices (migration 121) and the last receipts.
+function ProductCostSummary({ item }: { item: InventoryItem }) {
+  const [receipts, setReceipts] = useState<CostReceipt[]>([])
+  useEffect(() => {
+    supabase
+      .from('inventory_cost_receipts')
+      .select('created_at, received_quantity, pack_price, discount_pct, units_per_pack, unit_cost')
+      .eq('inventory_item_id', item.id)
+      .order('created_at', { ascending: false })
+      .limit(5)
+      .then(({ data }) => setReceipts((data as CostReceipt[]) ?? []))
+  }, [item.id])
+
+  if (item.avg_cost == null && receipts.length === 0) return null
+  return (
+    <div className="flex flex-col gap-1.5 rounded-lg border p-3 text-sm">
+      <div className="flex items-baseline justify-between gap-2">
+        <span className="font-semibold">עלות ממוצעת ליחידה (כולל מע״מ)</span>
+        <b className="text-lg">{item.avg_cost != null ? `${Number(item.avg_cost).toFixed(2)} ₪` : '—'}</b>
+      </div>
+      {receipts.map((r, i) => (
+        <div key={i} className="text-muted-foreground flex justify-between gap-2 text-xs">
+          <span>
+            {receiptDate.format(new Date(r.created_at))} · התקבלו {r.received_quantity}
+            {r.pack_price != null &&
+              ` · ${r.pack_price} ₪ ${r.units_per_pack > 1 ? `לארגז ${r.units_per_pack}` : 'ליח׳'} לפני מע״מ${r.discount_pct ? `, הנחה ${r.discount_pct}%` : ''}`}
+          </span>
+          <span>{r.unit_cost != null ? `${Number(r.unit_cost).toFixed(2)} ₪` : 'בלי מחיר'}</span>
+        </div>
+      ))}
+    </div>
   )
 }
